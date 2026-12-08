@@ -1,9 +1,10 @@
-import os
 from pathlib import Path
+
 import chromadb
+import torch
 from sentence_transformers import SentenceTransformer
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
-import torch
+
 
 class SolarVectorStore:
     def __init__(self, collection_name: str = "solar_knowledge"):

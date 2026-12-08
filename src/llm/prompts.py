@@ -27,12 +27,14 @@ RAG_CHAT_PROMPT = ChatPromptTemplate.from_messages(
         ("system", RAG_STRUCTURED_SYSTEM_INSTRUCTION),
         (
             "human",
-            "=== RETRIEVED CONTEXT ===\n"
-            "{context}\n"
-            "=== END RETRIEVED CONTEXT ===\n\n"
-            "=== USER QUESTION ===\n"
-            "{question}\n"
-            "=== END USER QUESTION ===",
+            (
+                "=== RETRIEVED CONTEXT ===\n"
+                "{context}\n"
+                "=== END RETRIEVED CONTEXT ===\n\n"
+                "=== USER QUESTION ===\n"
+                "{question}\n"
+                "=== END USER QUESTION ==="
+            ),
         ),
     ]
 )
