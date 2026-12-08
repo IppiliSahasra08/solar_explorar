@@ -10,8 +10,12 @@ def main():
     print(f"\n🔎 Incoming User Query: '{user_question}'")
     print("⏳ Translating query into a vector and scanning ChromaDB index arrays...\n")
     
-    # 3. Fetch top 10 chunks dynamically on demand
-    top_chunks = v_store.retrieve_top_chunks(question=user_question, n_results=10)
+    # 3. Fetch top 10 chunks using two-stage vector search + cross-encoder reranking
+    top_chunks = v_store.retrieve_and_rerank(
+        question=user_question,
+        top_k_vector=20,
+        final_top_n=10
+    )
     
     # 4. Display the retrieved chunks
     if not top_chunks:
@@ -22,8 +26,10 @@ def main():
     print("=" * 70)
     
     for idx, chunk in enumerate(top_chunks, start=1):
+        dist = chunk.get("vector_distance")
+        dist_str = f"{dist:.4f}" if dist is not None else "N/A"
         print(f" Rank {idx} | ID: {chunk['chunk_id']} | Source: {chunk['source']} (Page {chunk['page']})")
-        print(f" Similarity Score (Cosine Distance): {chunk['distance']:.4f}")
+        print(f" Rerank Score: {chunk['rerank_score']:.4f} | Cosine Distance: {dist_str}")
         print("-" * 70)
         print(f"{chunk['text']}")
         print("=" * 70)
