@@ -1,80 +1,57 @@
-import os
 from pathlib import Path
+
 import chromadb
-from google import genai
-from chromadb import Documents, EmbeddingFunction, Embeddings
-
-
-class GeminiEmbeddingFunction(EmbeddingFunction):
-    def __init__(self):
-        # Read the environment key verified on Render
-        api_key = os.environ.get("GEMINI_API_KEY")
-        if not api_key:
-            raise ValueError("GEMINI_API_KEY environment variable is not set")
-        self.client = genai.Client(api_key=api_key)
-
-    def __call__(self, input: Documents) -> Embeddings:
-        # Cast elements cleanly to pure native strings for the API client
-        clean_texts = [str(doc) for doc in input]
-
-        # Call the endpoint using the validated model string identifier
-        response = self.client.models.embed_content(
-            model="embedding-001",
-            contents=clean_texts
-        )
-
-        # Return a list of lists containing the raw float embeddings
-        return [embedding.values for embedding in response.embeddings]
+import torch
+from sentence_transformers import SentenceTransformer
+from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
 
 class SolarVectorStore:
-    def __init__(self, collection_name: str = "solar_knowledge_v2"):
+    def __init__(self, collection_name: str = "solar_knowledge"):
         """
-        Initializes persistent ChromaDB client using cloud-backed
-        Gemini embeddings to maintain zero-RAM footprint on Render Free.
+        Initializes persistent ChromaDB client, standard embedding model,
+        and an advanced Cross-Encoder Reranker model.
         """
-        # 1. Connect our custom Gemini Embedding engine
-        self.embedding_function = GeminiEmbeddingFunction()
-
         script_dir = Path(__file__).resolve().parent
         self.chroma_db_dir = script_dir.parents[1] / "data" / "chroma_db"
 
-        # 2. Connect to persistent storage
+        # Connect to persistent storage
         self.client = chromadb.PersistentClient(path=str(self.chroma_db_dir))
-
-        # 3. Register the embedding function directly with ChromaDB
-        # This tells ChromaDB to automatically use Gemini whenever we call .query()
         self.collection = self.client.get_or_create_collection(
             name=collection_name,
-            embedding_function=self.embedding_function,
             metadata={"hnsw:space": "cosine"}
         )
 
-        print("SolarVectorStore initialized using Gemini Cloud Embeddings!")
+        # Stage 1 Model (Bi-Encoder)
+        print("🤖 Loading Stage 1 Embedding Model (all-MiniLM-L6-v2)...")
+        self.model = SentenceTransformer("all-MiniLM-L6-v2")
 
-    def upsert_chunks(self, ids: list, documents: list, metadatas: list):
-        """Saves text chunks directly. ChromaDB handles the embeddings automatically now."""
+        # Stage 2 Model (Cross-Encoder Reranker)
+        print("🔥 Loading Stage 2 Reranker Model (cross-encoder/ms-marco-MiniLM-L-6-v2)...")
+        self.reranker_name = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+        self.rerank_tokenizer = AutoTokenizer.from_pretrained(self.reranker_name)
+        self.rerank_model = AutoModelForSequenceClassification.from_pretrained(self.reranker_name)
+        self.rerank_model.eval()
+
+    def upsert_chunks(self, ids: list, embeddings: list, documents: list, metadatas: list):
+        """Saves text and vector arrays to local database tables."""
         if not ids: return
-        # Notice we don't pass an embeddings array anymore; ChromaDB handles it via self.embedding_function
-        self.collection.upsert(ids=ids, documents=documents, metadatas=metadatas)
+        self.collection.upsert(ids=ids, embeddings=embeddings, documents=documents, metadatas=metadatas)
 
     def retrieve_and_rerank(self, question: str, top_k_vector: int = 20, final_top_n: int = 5) -> list:
-        """
-        Retrieves relevant solar data context using Gemini embeddings.
-        Note: Local Cross-Encoder removed to preserve Render container memory.
-        """
-        # ChromaDB automatically embeds the question string using Gemini behind the scenes
+        """Two-Stage Retrieval: Vector Search followed by Cross-Encoder Reranking."""
+        question_embedding = self.model.encode(question).tolist()
         raw_results = self.collection.query(
-            query_texts=[question],
-            n_results=final_top_n
+            query_embeddings=[question_embedding],
+            n_results=top_k_vector
         )
 
         if not raw_results or not raw_results['ids'] or len(raw_results['ids'][0]) == 0:
             return []
 
-        final_chunks = []
+        initial_chunks = []
         for i in range(len(raw_results['ids'][0])):
-            final_chunks.append({
+            initial_chunks.append({
                 "chunk_id": raw_results['ids'][0][i],
                 "text": raw_results['documents'][0][i],
                 "source": raw_results['metadatas'][0][i].get("source", "Unknown"),
@@ -82,7 +59,18 @@ class SolarVectorStore:
                 "vector_distance": raw_results['distances'][0][i] if 'distances' in raw_results else None
             })
 
-        return final_chunks
+        pairs = [[question, chunk["text"]] for chunk in initial_chunks]
+
+        with torch.no_grad():
+            inputs = self.rerank_tokenizer(pairs, padding=True, truncation=True, return_tensors="pt")
+            outputs = self.rerank_model(**inputs)
+            scores = outputs.logits.view(-1).tolist()
+
+        for idx, score in enumerate(scores):
+            initial_chunks[idx]["rerank_score"] = score
+
+        reranked_chunks = sorted(initial_chunks, key=lambda x: x["rerank_score"], reverse=True)
+        return reranked_chunks[:final_top_n]
 
     def get_count(self) -> int:
         return self.collection.count()

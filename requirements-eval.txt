@@ -1,0 +1,7 @@
+# RAGAS + Local Ollama Evaluation Dependencies
+-r requirements.txt
+
+ragas>=0.4.4,<0.5.0
+datasets>=4.0.0,<6.0.0
+openai>=2.45.0,<3.0.0
+langchain-community>=0.4.2,<1.0.0

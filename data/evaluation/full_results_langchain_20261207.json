@@ -1,0 +1,11 @@
+{
+  "status": "success",
+  "total_questions": 145,
+  "evaluated_questions": 145,
+  "failed_questions": 0,
+  "faithfulness": 0.6911535303776685,
+  "answer_relevance": 0.2788943559156522,
+  "context_recall": 0.8078078817733989,
+  "context_precision": 0.39509578541877743,
+  "failures": []
+}

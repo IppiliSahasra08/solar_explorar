@@ -26,7 +26,7 @@ services:
       - key: GEMINI_API_KEY
         sync: false  # Will be set in Render dashboard
       - key: PYTHON_VERSION
-        value: "3.10"
+        value: "3.12"
 
     # Auto-deploy settings
     autoDeploy: true

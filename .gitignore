@@ -3,6 +3,12 @@ ragas_env/
 .venv/
 venv/
 env/
+.venv312/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
 
 # Python bytecode and caches
 __pycache__/
@@ -16,6 +22,16 @@ __pycache__/
 # Local model / runtime artifacts
 *.pth
 *.bin
+
+# Local vector database
+data/chroma_db/
+
+# Dependency installation dry runs
+*-dry-run.json
+
+# Temporary evaluation outputs
+data/evaluation/*partial*.json
+data/evaluation/smoke_*.json
 
 # Local database files
 *.sqlite3
